@@ -1,16 +1,553 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
+import { isAuthenticated } from "./replit_integrations/auth";
+import { authStorage } from "./replit_integrations/auth/storage";
+import { z } from "zod";
+import { PassThrough } from "stream";
+import { numberToWords } from "./utils";
+import { generateSalarySlipPDF } from "./pdfGenerator";
+import { insertEmployeeSchema, insertAttendanceSchema } from "@shared/schema";
+
+const attendanceEntrySchema = z.object({
+  employeeId: z.string(),
+  totalWorkingDays: z.number(),
+  leaves: z.number().optional(),
+  lopDays: z.number().optional(),
+  paidDays: z.number(),
+});
+
+const bulkAttendanceSchema = z.object({
+  month: z.number().min(1).max(12),
+  year: z.number().min(2000).max(2100),
+  entries: z.array(attendanceEntrySchema),
+});
+
+const paymentDetailsSchema = z.object({
+  basicDa: z.string().or(z.number()).optional(),
+  hra: z.string().or(z.number()).optional(),
+  conveyanceAllowance: z.string().or(z.number()).optional(),
+  specialAllowance: z.string().or(z.number()).optional(),
+  otherAllowances: z.string().or(z.number()).optional(),
+  wellnessReimbursement: z.string().or(z.number()).optional(),
+  esi: z.string().or(z.number()).optional(),
+  pf: z.string().or(z.number()).optional(),
+  pt: z.string().or(z.number()).optional(),
+  lopDeduction: z.string().or(z.number()).optional(),
+});
+
+const roleUpdateSchema = z.object({
+  role: z.enum(["executive", "manager"]),
+});
 
 export async function registerRoutes(
   httpServer: Server,
   app: Express
 ): Promise<Server> {
-  // put application routes here
-  // prefix all routes with /api
 
-  // use storage to perform CRUD operations on the storage interface
-  // e.g. storage.insertUser(user) or storage.getUserByUsername(username)
+  app.get("/api/app-user", isAuthenticated, async (req: any, res) => {
+    try {
+      const authUserId = req.user?.claims?.sub;
+      if (!authUserId) {
+        return res.status(401).json({ message: "Unauthorized" });
+      }
+
+      let appUser = await storage.getAppUserByAuthId(authUserId);
+      
+      if (!appUser) {
+        const authUser = await authStorage.getUser(authUserId);
+        if (authUser) {
+          appUser = await storage.createAppUser({
+            authUserId,
+            name: `${authUser.firstName || ""} ${authUser.lastName || ""}`.trim() || "User",
+            email: authUser.email || "",
+            role: "executive",
+          });
+        }
+      }
+
+      res.json(appUser);
+    } catch (error) {
+      console.error("Error fetching app user:", error);
+      res.status(500).json({ message: "Failed to fetch app user" });
+    }
+  });
+
+  app.get("/api/app-users", isAuthenticated, async (req: any, res) => {
+    try {
+      const authUserId = req.user?.claims?.sub;
+      const appUser = await storage.getAppUserByAuthId(authUserId);
+      if (appUser?.role !== "manager") {
+        return res.status(403).json({ message: "Forbidden" });
+      }
+      const users = await storage.getAllAppUsers();
+      res.json(users);
+    } catch (error) {
+      console.error("Error fetching app users:", error);
+      res.status(500).json({ message: "Failed to fetch app users" });
+    }
+  });
+
+  app.patch("/api/app-users/:id/role", isAuthenticated, async (req: any, res) => {
+    try {
+      const authUserId = req.user?.claims?.sub;
+      const appUser = await storage.getAppUserByAuthId(authUserId);
+      if (appUser?.role !== "manager") {
+        return res.status(403).json({ message: "Forbidden" });
+      }
+
+      const { id } = req.params;
+      const validation = roleUpdateSchema.safeParse(req.body);
+      if (!validation.success) {
+        return res.status(400).json({ message: "Invalid role", errors: validation.error.flatten() });
+      }
+
+      const updated = await storage.updateAppUserRole(id, validation.data.role);
+      if (!updated) {
+        return res.status(404).json({ message: "User not found" });
+      }
+
+      res.json(updated);
+    } catch (error) {
+      console.error("Error updating user role:", error);
+      res.status(500).json({ message: "Failed to update user role" });
+    }
+  });
+
+  app.get("/api/employees", isAuthenticated, async (req, res) => {
+    try {
+      const employees = await storage.getAllEmployees();
+      res.json(employees);
+    } catch (error) {
+      console.error("Error fetching employees:", error);
+      res.status(500).json({ message: "Failed to fetch employees" });
+    }
+  });
+
+  app.get("/api/employees/:id", isAuthenticated, async (req, res) => {
+    try {
+      const employee = await storage.getEmployee(req.params.id);
+      if (!employee) {
+        return res.status(404).json({ message: "Employee not found" });
+      }
+      res.json(employee);
+    } catch (error) {
+      console.error("Error fetching employee:", error);
+      res.status(500).json({ message: "Failed to fetch employee" });
+    }
+  });
+
+  app.post("/api/employees", isAuthenticated, async (req: any, res) => {
+    try {
+      const authUserId = req.user?.claims?.sub;
+      
+      const validation = insertEmployeeSchema.safeParse({
+        ...req.body,
+        createdBy: authUserId,
+      });
+      
+      if (!validation.success) {
+        return res.status(400).json({ message: "Invalid employee data", errors: validation.error.flatten() });
+      }
+
+      const existingEmployee = await storage.getEmployeeByEmployeeId(req.body.employeeId);
+      if (existingEmployee) {
+        return res.status(400).json({ message: "Employee ID already exists" });
+      }
+
+      const employee = await storage.createEmployee(validation.data);
+      res.status(201).json(employee);
+    } catch (error) {
+      console.error("Error creating employee:", error);
+      res.status(500).json({ message: "Failed to create employee" });
+    }
+  });
+
+  app.patch("/api/employees/:id", isAuthenticated, async (req, res) => {
+    try {
+      const { id } = req.params;
+      const employee = await storage.updateEmployee(id, req.body);
+      if (!employee) {
+        return res.status(404).json({ message: "Employee not found" });
+      }
+      res.json(employee);
+    } catch (error) {
+      console.error("Error updating employee:", error);
+      res.status(500).json({ message: "Failed to update employee" });
+    }
+  });
+
+  app.delete("/api/employees/:id", isAuthenticated, async (req, res) => {
+    try {
+      const { id } = req.params;
+      const deleted = await storage.deleteEmployee(id);
+      if (!deleted) {
+        return res.status(404).json({ message: "Employee not found" });
+      }
+      res.json({ success: true });
+    } catch (error) {
+      console.error("Error deleting employee:", error);
+      res.status(500).json({ message: "Failed to delete employee" });
+    }
+  });
+
+  app.get("/api/attendance/:month/:year", isAuthenticated, async (req, res) => {
+    try {
+      const month = parseInt(req.params.month);
+      const year = parseInt(req.params.year);
+      
+      if (isNaN(month) || month < 1 || month > 12 || isNaN(year)) {
+        return res.status(400).json({ message: "Invalid month or year" });
+      }
+
+      const attendance = await storage.getAllAttendanceByMonth(month, year);
+      res.json(attendance);
+    } catch (error) {
+      console.error("Error fetching attendance:", error);
+      res.status(500).json({ message: "Failed to fetch attendance" });
+    }
+  });
+
+  app.post("/api/attendance/bulk", isAuthenticated, async (req: any, res) => {
+    try {
+      const authUserId = req.user?.claims?.sub;
+      
+      const validation = bulkAttendanceSchema.safeParse(req.body);
+      if (!validation.success) {
+        return res.status(400).json({ message: "Invalid attendance data", errors: validation.error.flatten() });
+      }
+
+      const { month, year, entries } = validation.data;
+
+      for (const entry of entries) {
+        const existing = await storage.getAttendanceByEmployeeAndMonth(entry.employeeId, month, year);
+        
+        if (existing) {
+          await storage.updateAttendance(existing.id, {
+            totalWorkingDays: entry.totalWorkingDays,
+            leaves: entry.leaves,
+            lopDays: entry.lopDays,
+            paidDays: entry.paidDays,
+          });
+        } else {
+          await storage.createAttendance({
+            employeeId: entry.employeeId,
+            month,
+            year,
+            totalWorkingDays: entry.totalWorkingDays,
+            leaves: entry.leaves || 0,
+            lopDays: entry.lopDays || 0,
+            paidDays: entry.paidDays,
+            createdBy: authUserId,
+          });
+        }
+      }
+
+      res.json({ success: true });
+    } catch (error) {
+      console.error("Error saving attendance:", error);
+      res.status(500).json({ message: "Failed to save attendance" });
+    }
+  });
+
+  app.post("/api/attendance/submit", isAuthenticated, async (req: any, res) => {
+    try {
+      const authUserId = req.user?.claims?.sub;
+      
+      const validation = bulkAttendanceSchema.safeParse(req.body);
+      if (!validation.success) {
+        return res.status(400).json({ message: "Invalid attendance data", errors: validation.error.flatten() });
+      }
+
+      const { month, year, entries } = validation.data;
+
+      for (const entry of entries) {
+        let attendanceRecord = await storage.getAttendanceByEmployeeAndMonth(entry.employeeId, month, year);
+        
+        if (!attendanceRecord) {
+          attendanceRecord = await storage.createAttendance({
+            employeeId: entry.employeeId,
+            month,
+            year,
+            totalWorkingDays: entry.totalWorkingDays,
+            leaves: entry.leaves || 0,
+            lopDays: entry.lopDays || 0,
+            paidDays: entry.paidDays,
+            createdBy: authUserId,
+          });
+        } else {
+          await storage.updateAttendance(attendanceRecord.id, {
+            totalWorkingDays: entry.totalWorkingDays,
+            leaves: entry.leaves,
+            lopDays: entry.lopDays,
+            paidDays: entry.paidDays,
+          });
+          attendanceRecord = await storage.getAttendance(attendanceRecord.id);
+        }
+
+        const existingSlips = await storage.getSalarySlipsByMonth(month, year);
+        const hasSlip = existingSlips.some(s => s.employeeId === entry.employeeId);
+
+        if (!hasSlip && attendanceRecord) {
+          await storage.createSalarySlip({
+            employeeId: entry.employeeId,
+            attendanceId: attendanceRecord.id,
+            month,
+            year,
+            status: "pending",
+            createdBy: authUserId,
+          });
+        }
+      }
+
+      res.json({ success: true });
+    } catch (error) {
+      console.error("Error submitting attendance:", error);
+      res.status(500).json({ message: "Failed to submit attendance" });
+    }
+  });
+
+  app.get("/api/salary-slips/pending", isAuthenticated, async (req, res) => {
+    try {
+      const slips = await storage.getPendingSalarySlips();
+      const employees = await storage.getAllEmployees();
+      
+      const slipsWithEmployees = slips.map(slip => {
+        const employee = employees.find(e => e.id === slip.employeeId);
+        return { ...slip, employee };
+      }).filter(s => s.employee);
+
+      res.json(slipsWithEmployees);
+    } catch (error) {
+      console.error("Error fetching pending slips:", error);
+      res.status(500).json({ message: "Failed to fetch pending slips" });
+    }
+  });
+
+  app.get("/api/salary-slips/:month/:year", isAuthenticated, async (req, res) => {
+    try {
+      const month = parseInt(req.params.month);
+      const year = parseInt(req.params.year);
+      
+      if (isNaN(month) || month < 1 || month > 12 || isNaN(year)) {
+        return res.status(400).json({ message: "Invalid month or year" });
+      }
+
+      const slips = await storage.getSalarySlipsWithEmployees(month, year);
+      res.json(slips);
+    } catch (error) {
+      console.error("Error fetching salary slips:", error);
+      res.status(500).json({ message: "Failed to fetch salary slips" });
+    }
+  });
+
+  app.get("/api/salary-slips/:id", isAuthenticated, async (req, res) => {
+    try {
+      const slip = await storage.getSalarySlip(req.params.id);
+      if (!slip) {
+        return res.status(404).json({ message: "Salary slip not found" });
+      }
+      
+      const employee = await storage.getEmployee(slip.employeeId);
+      res.json({ ...slip, employee });
+    } catch (error) {
+      console.error("Error fetching salary slip:", error);
+      res.status(500).json({ message: "Failed to fetch salary slip" });
+    }
+  });
+
+  app.post("/api/salary-slips/:id/approve", isAuthenticated, async (req: any, res) => {
+    try {
+      const authUserId = req.user?.claims?.sub;
+      const appUser = await storage.getAppUserByAuthId(authUserId);
+      
+      if (appUser?.role !== "manager") {
+        return res.status(403).json({ message: "Only managers can approve salary slips" });
+      }
+
+      const { id } = req.params;
+      
+      const validation = paymentDetailsSchema.safeParse(req.body);
+      if (!validation.success) {
+        return res.status(400).json({ message: "Invalid payment details", errors: validation.error.flatten() });
+      }
+
+      const paymentData = validation.data;
+
+      const basicDa = parseFloat(String(paymentData.basicDa || "0"));
+      const hra = parseFloat(String(paymentData.hra || "0"));
+      const conveyanceAllowance = parseFloat(String(paymentData.conveyanceAllowance || "0"));
+      const specialAllowance = parseFloat(String(paymentData.specialAllowance || "0"));
+      const otherAllowances = parseFloat(String(paymentData.otherAllowances || "0"));
+      const wellnessReimbursement = parseFloat(String(paymentData.wellnessReimbursement || "0"));
+      const esi = parseFloat(String(paymentData.esi || "0"));
+      const pf = parseFloat(String(paymentData.pf || "0"));
+      const pt = parseFloat(String(paymentData.pt || "0"));
+      const lopDeduction = parseFloat(String(paymentData.lopDeduction || "0"));
+
+      const totalEarnings = basicDa + hra + conveyanceAllowance + specialAllowance + otherAllowances + wellnessReimbursement;
+      const totalDeductions = esi + pf + pt + lopDeduction;
+      const netSalary = totalEarnings - totalDeductions;
+
+      const slip = await storage.updateSalarySlip(id, {
+        basicDa: basicDa.toString(),
+        hra: hra.toString(),
+        conveyanceAllowance: conveyanceAllowance.toString(),
+        specialAllowance: specialAllowance.toString(),
+        otherAllowances: otherAllowances.toString(),
+        wellnessReimbursement: wellnessReimbursement.toString(),
+        esi: esi.toString(),
+        pf: pf.toString(),
+        pt: pt.toString(),
+        lopDeduction: lopDeduction.toString(),
+        totalEarnings: totalEarnings.toString(),
+        totalDeductions: totalDeductions.toString(),
+        netSalary: netSalary.toString(),
+        amountInWords: numberToWords(Math.round(netSalary)) + " Rupees Only",
+        status: "approved",
+        approvedBy: authUserId,
+        approvedAt: new Date(),
+      });
+
+      if (!slip) {
+        return res.status(404).json({ message: "Salary slip not found" });
+      }
+
+      res.json(slip);
+    } catch (error) {
+      console.error("Error approving salary slip:", error);
+      res.status(500).json({ message: "Failed to approve salary slip" });
+    }
+  });
+
+  app.post("/api/salary-slips/:id/reject", isAuthenticated, async (req: any, res) => {
+    try {
+      const authUserId = req.user?.claims?.sub;
+      const appUser = await storage.getAppUserByAuthId(authUserId);
+      
+      if (appUser?.role !== "manager") {
+        return res.status(403).json({ message: "Only managers can reject salary slips" });
+      }
+
+      const { id } = req.params;
+      const { reason } = req.body;
+
+      if (!reason || typeof reason !== "string") {
+        return res.status(400).json({ message: "Rejection reason is required" });
+      }
+
+      const slip = await storage.updateSalarySlip(id, {
+        status: "rejected",
+        rejectionReason: reason,
+        approvedBy: authUserId,
+        approvedAt: new Date(),
+      });
+
+      if (!slip) {
+        return res.status(404).json({ message: "Salary slip not found" });
+      }
+
+      res.json(slip);
+    } catch (error) {
+      console.error("Error rejecting salary slip:", error);
+      res.status(500).json({ message: "Failed to reject salary slip" });
+    }
+  });
+
+  app.get("/api/salary-slips/:id/download-pdf", isAuthenticated, async (req, res) => {
+    try {
+      const slip = await storage.getSalarySlip(req.params.id);
+      if (!slip) {
+        return res.status(404).json({ message: "Salary slip not found" });
+      }
+
+      if (slip.status !== "approved") {
+        return res.status(400).json({ message: "Salary slip must be approved first" });
+      }
+
+      const employee = await storage.getEmployee(slip.employeeId);
+      if (!employee) {
+        return res.status(404).json({ message: "Employee not found" });
+      }
+
+      const monthNames = [
+        "January", "February", "March", "April", "May", "June",
+        "July", "August", "September", "October", "November", "December"
+      ];
+
+      const filename = `salary-slip-${employee.employeeId}-${monthNames[slip.month - 1]}-${slip.year}.pdf`;
+      
+      res.setHeader("Content-Type", "application/pdf");
+      res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+
+      const stream = new PassThrough();
+      stream.pipe(res);
+
+      generateSalarySlipPDF(slip, employee, stream);
+
+    } catch (error) {
+      console.error("Error generating PDF:", error);
+      res.status(500).json({ message: "Failed to generate PDF" });
+    }
+  });
+
+  app.post("/api/salary-slips/:id/email", isAuthenticated, async (req: any, res) => {
+    try {
+      const authUserId = req.user?.claims?.sub;
+      const appUser = await storage.getAppUserByAuthId(authUserId);
+      
+      if (appUser?.role !== "manager") {
+        return res.status(403).json({ message: "Only managers can send emails" });
+      }
+
+      const slip = await storage.getSalarySlip(req.params.id);
+      if (!slip) {
+        return res.status(404).json({ message: "Salary slip not found" });
+      }
+
+      if (slip.status !== "approved") {
+        return res.status(400).json({ message: "Salary slip must be approved first" });
+      }
+
+      const employee = await storage.getEmployee(slip.employeeId);
+      if (!employee) {
+        return res.status(404).json({ message: "Employee not found" });
+      }
+
+      await storage.updateSalarySlip(slip.id, {
+        emailSent: new Date(),
+      });
+
+      res.json({ 
+        success: true, 
+        message: `Email would be sent to ${employee.email}`,
+        note: "Please configure Resend or SendGrid integration for email delivery"
+      });
+    } catch (error) {
+      console.error("Error sending email:", error);
+      res.status(500).json({ message: "Failed to send email" });
+    }
+  });
+
+  app.get("/api/stats", isAuthenticated, async (req: any, res) => {
+    try {
+      const employees = await storage.getAllEmployees();
+      const currentMonth = new Date().getMonth() + 1;
+      const currentYear = new Date().getFullYear();
+      const slips = await storage.getSalarySlipsByMonth(currentMonth, currentYear);
+      const pendingSlips = await storage.getPendingSalarySlips();
+
+      res.json({
+        totalEmployees: employees.length,
+        pendingApprovals: pendingSlips.length,
+        approvedThisMonth: slips.filter(s => s.status === "approved").length,
+        totalSlipsThisMonth: slips.length,
+      });
+    } catch (error) {
+      console.error("Error fetching stats:", error);
+      res.status(500).json({ message: "Failed to fetch stats" });
+    }
+  });
 
   return httpServer;
 }
