@@ -56,13 +56,18 @@ export async function registerRoutes(
       
       if (!appUser) {
         const authUser = await authStorage.getUser(authUserId);
-        if (authUser) {
-          appUser = await storage.createAppUser({
-            authUserId,
-            name: `${authUser.firstName || ""} ${authUser.lastName || ""}`.trim() || "User",
-            email: authUser.email || "",
-            role: "executive",
-          });
+        if (authUser && authUser.email) {
+          const pendingUser = await storage.getAppUserByEmail(authUser.email);
+          if (pendingUser) {
+            appUser = await storage.linkAppUserToAuth(pendingUser.id, authUserId);
+          } else {
+            appUser = await storage.createAppUser({
+              authUserId,
+              name: `${authUser.firstName || ""} ${authUser.lastName || ""}`.trim() || "User",
+              email: authUser.email,
+              role: "executive",
+            });
+          }
         }
       }
 

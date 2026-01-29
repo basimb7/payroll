@@ -9,8 +9,10 @@ import { eq, and, desc } from "drizzle-orm";
 
 export interface IStorage {
   getAppUserByAuthId(authUserId: string): Promise<AppUser | undefined>;
+  getAppUserByEmail(email: string): Promise<AppUser | undefined>;
   createAppUser(user: InsertAppUser): Promise<AppUser>;
   updateAppUserRole(id: string, role: "executive" | "manager"): Promise<AppUser | undefined>;
+  linkAppUserToAuth(id: string, authUserId: string): Promise<AppUser | undefined>;
   getAllAppUsers(): Promise<AppUser[]>;
   
   getEmployee(id: string): Promise<Employee | undefined>;
@@ -53,6 +55,16 @@ export class DatabaseStorage implements IStorage {
 
   async getAllAppUsers(): Promise<AppUser[]> {
     return db.select().from(appUsers);
+  }
+
+  async getAppUserByEmail(email: string): Promise<AppUser | undefined> {
+    const [user] = await db.select().from(appUsers).where(eq(appUsers.email, email));
+    return user;
+  }
+
+  async linkAppUserToAuth(id: string, authUserId: string): Promise<AppUser | undefined> {
+    const [updated] = await db.update(appUsers).set({ authUserId }).where(eq(appUsers.id, id)).returning();
+    return updated;
   }
 
   async getEmployee(id: string): Promise<Employee | undefined> {
