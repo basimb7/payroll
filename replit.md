@@ -11,7 +11,21 @@ PaySlip Pro is a production-grade payroll management application for people team
 - **Frontend**: React, TypeScript, TanStack Query, Wouter, Tailwind CSS, Shadcn UI
 - **Backend**: Express.js, Node.js
 - **Database**: PostgreSQL with Drizzle ORM
-- **Authentication**: Replit Auth (OpenID Connect)
+- **Authentication**: Custom email OTP (using Resend for email delivery)
+
+## Authentication Flow
+1. User selects role (Executive or Manager) and enters email
+2. System sends 6-digit OTP to the email via Resend
+3. User enters OTP to complete login
+4. Session token stored in localStorage for subsequent requests
+5. Session expires after 24 hours
+
+## Role Provisioning
+- **New users** can only self-register as Executives
+- **Manager accounts** must be pre-provisioned:
+  1. An existing Manager goes to User Management
+  2. Changes the user's role from Executive to Manager
+  3. Or create the user directly in the database with role="manager"
 
 ## Project Structure
 ```

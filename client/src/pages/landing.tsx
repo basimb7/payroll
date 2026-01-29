@@ -1,8 +1,105 @@
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { FileText, Shield, Mail, Users } from "lucide-react";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { FileText, Shield, Mail, Users, Loader2 } from "lucide-react";
+import { useAuth } from "@/hooks/use-auth";
+import { useToast } from "@/hooks/use-toast";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  InputOTP,
+  InputOTPGroup,
+  InputOTPSlot,
+} from "@/components/ui/input-otp";
 
 export default function Landing() {
+  const [showLogin, setShowLogin] = useState(false);
+  const [step, setStep] = useState<"email" | "otp">("email");
+  const [role, setRole] = useState<"executive" | "manager">("executive");
+  const [email, setEmail] = useState("");
+  const [otp, setOtp] = useState("");
+  const [sessionId, setSessionId] = useState("");
+  const [isLoading, setIsLoading] = useState(false);
+  const { login } = useAuth();
+  const { toast } = useToast();
+
+  const handleRequestOTP = async () => {
+    if (!email) {
+      toast({ title: "Error", description: "Please enter your email", variant: "destructive" });
+      return;
+    }
+
+    setIsLoading(true);
+    try {
+      const res = await fetch("/api/auth/request-otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, role }),
+      });
+
+      const data = await res.json();
+      
+      if (!res.ok) {
+        toast({ title: "Error", description: data.message, variant: "destructive" });
+        return;
+      }
+
+      setSessionId(data.sessionId);
+      setStep("otp");
+      toast({ title: "OTP Sent", description: `Check your email at ${email}` });
+    } catch (error) {
+      toast({ title: "Error", description: "Failed to send OTP", variant: "destructive" });
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleVerifyOTP = async () => {
+    if (otp.length !== 6) {
+      toast({ title: "Error", description: "Please enter the 6-digit OTP", variant: "destructive" });
+      return;
+    }
+
+    setIsLoading(true);
+    try {
+      const res = await fetch("/api/auth/verify-otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sessionId, otp, role }),
+      });
+
+      const data = await res.json();
+      
+      if (!res.ok) {
+        toast({ title: "Error", description: data.message, variant: "destructive" });
+        return;
+      }
+
+      login(data.token, data.user);
+      setShowLogin(false);
+      toast({ title: "Welcome!", description: `Logged in as ${data.user.name}` });
+    } catch (error) {
+      toast({ title: "Error", description: "Failed to verify OTP", variant: "destructive" });
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const resetLogin = () => {
+    setStep("email");
+    setEmail("");
+    setOtp("");
+    setSessionId("");
+  };
+
   return (
     <div className="min-h-screen bg-background">
       <header className="border-b">
@@ -13,8 +110,8 @@ export default function Landing() {
             </div>
             <h1 className="font-semibold text-xl">PaySlip Pro</h1>
           </div>
-          <Button asChild data-testid="button-login">
-            <a href="/api/login">Login with Replit</a>
+          <Button onClick={() => setShowLogin(true)} data-testid="button-login">
+            Login
           </Button>
         </div>
       </header>
@@ -28,8 +125,8 @@ export default function Landing() {
             <p className="text-xl text-muted-foreground mb-8 max-w-2xl mx-auto">
               Generate, approve, and distribute salary slips with ease. A complete solution for your people team.
             </p>
-            <Button size="lg" asChild data-testid="button-get-started">
-              <a href="/api/login">Get Started</a>
+            <Button size="lg" onClick={() => setShowLogin(true)} data-testid="button-get-started">
+              Get Started
             </Button>
           </div>
         </section>
@@ -103,8 +200,8 @@ export default function Landing() {
             <p className="text-muted-foreground mb-6">
               Join companies that trust PaySlip Pro for their salary management needs.
             </p>
-            <Button size="lg" asChild>
-              <a href="/api/login">Start Now</a>
+            <Button size="lg" onClick={() => setShowLogin(true)}>
+              Start Now
             </Button>
           </div>
         </section>
@@ -115,6 +212,106 @@ export default function Landing() {
           <p>PaySlip Pro - Salary Slip Management System</p>
         </div>
       </footer>
+
+      <Dialog open={showLogin} onOpenChange={(open) => { setShowLogin(open); if (!open) resetLogin(); }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{step === "email" ? "Login to PaySlip Pro" : "Enter OTP"}</DialogTitle>
+            <DialogDescription>
+              {step === "email" 
+                ? "Select your role and enter your email to receive a one-time password."
+                : `We've sent a 6-digit code to ${email}`
+              }
+            </DialogDescription>
+          </DialogHeader>
+
+          {step === "email" ? (
+            <div className="space-y-6">
+              <div className="space-y-3">
+                <Label>Select your role</Label>
+                <RadioGroup value={role} onValueChange={(v) => setRole(v as "executive" | "manager")} className="flex gap-4">
+                  <div className="flex items-center space-x-2">
+                    <RadioGroupItem value="executive" id="executive" data-testid="radio-executive" />
+                    <Label htmlFor="executive" className="font-normal cursor-pointer">Executive</Label>
+                  </div>
+                  <div className="flex items-center space-x-2">
+                    <RadioGroupItem value="manager" id="manager" data-testid="radio-manager" />
+                    <Label htmlFor="manager" className="font-normal cursor-pointer">Manager</Label>
+                  </div>
+                </RadioGroup>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="email">Email address</Label>
+                <Input
+                  id="email"
+                  type="email"
+                  placeholder="you@company.com"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  data-testid="input-email"
+                />
+              </div>
+
+              <Button 
+                className="w-full" 
+                onClick={handleRequestOTP} 
+                disabled={isLoading}
+                data-testid="button-send-otp"
+              >
+                {isLoading ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
+                Send OTP
+              </Button>
+            </div>
+          ) : (
+            <div className="space-y-6">
+              <div className="flex justify-center">
+                <InputOTP
+                  maxLength={6}
+                  value={otp}
+                  onChange={(value) => setOtp(value)}
+                  data-testid="input-otp"
+                >
+                  <InputOTPGroup>
+                    <InputOTPSlot index={0} />
+                    <InputOTPSlot index={1} />
+                    <InputOTPSlot index={2} />
+                    <InputOTPSlot index={3} />
+                    <InputOTPSlot index={4} />
+                    <InputOTPSlot index={5} />
+                  </InputOTPGroup>
+                </InputOTP>
+              </div>
+
+              <div className="flex gap-3">
+                <Button variant="outline" className="flex-1" onClick={resetLogin}>
+                  Back
+                </Button>
+                <Button 
+                  className="flex-1" 
+                  onClick={handleVerifyOTP} 
+                  disabled={isLoading || otp.length !== 6}
+                  data-testid="button-verify-otp"
+                >
+                  {isLoading ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
+                  Verify
+                </Button>
+              </div>
+
+              <p className="text-center text-sm text-muted-foreground">
+                Didn't receive the code?{" "}
+                <button 
+                  className="text-primary hover:underline" 
+                  onClick={handleRequestOTP}
+                  disabled={isLoading}
+                >
+                  Resend
+                </button>
+              </p>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

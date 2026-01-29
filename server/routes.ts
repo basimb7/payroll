@@ -1,14 +1,22 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { isAuthenticated } from "./replit_integrations/auth";
-import { authStorage } from "./replit_integrations/auth/storage";
+import { 
+  isAuthenticated, 
+  generateOTP, 
+  sendOTPEmail, 
+  storeOTP, 
+  verifyOTP, 
+  generateSessionId,
+  createSession,
+  deleteSession
+} from "./auth";
 import { z } from "zod";
 import { PassThrough } from "stream";
 import { numberToWords } from "./utils";
 import { generateSalarySlipPDF } from "./pdfGenerator";
 import { sendSalarySlipEmail } from "./emailService";
-import { insertEmployeeSchema, insertAttendanceSchema } from "@shared/schema";
+import { insertEmployeeSchema } from "@shared/schema";
 
 const attendanceEntrySchema = z.object({
   employeeId: z.string(),
@@ -41,37 +49,132 @@ const roleUpdateSchema = z.object({
   role: z.enum(["executive", "manager"]),
 });
 
+const requestOtpSchema = z.object({
+  email: z.string().email(),
+  role: z.enum(["executive", "manager"]),
+});
+
+const verifyOtpSchema = z.object({
+  sessionId: z.string(),
+  otp: z.string().length(6),
+  role: z.enum(["executive", "manager"]),
+});
+
 export async function registerRoutes(
   httpServer: Server,
   app: Express
 ): Promise<Server> {
 
-  app.get("/api/app-user", isAuthenticated, async (req: any, res) => {
+  app.post("/api/auth/request-otp", async (req, res) => {
     try {
-      const authUserId = req.user?.claims?.sub;
-      if (!authUserId) {
-        return res.status(401).json({ message: "Unauthorized" });
+      const validation = requestOtpSchema.safeParse(req.body);
+      if (!validation.success) {
+        return res.status(400).json({ message: "Invalid email or role", errors: validation.error.flatten() });
       }
 
-      let appUser = await storage.getAppUserByAuthId(authUserId);
+      const { email, role } = validation.data;
+
+      const existingUser = await storage.getAppUserByEmail(email);
+      if (existingUser) {
+        if (existingUser.role !== role) {
+          return res.status(403).json({ 
+            message: `This email is registered as ${existingUser.role}. Please select the correct role.` 
+          });
+        }
+      } else if (role === "manager") {
+        return res.status(403).json({ 
+          message: "Manager accounts must be pre-provisioned by an existing manager. Please register as Executive first." 
+        });
+      }
+
+      const otp = generateOTP();
+      const sessionId = generateSessionId();
+
+      const emailResult = await sendOTPEmail(email, otp);
+      if (!emailResult.success) {
+        return res.status(500).json({ message: `Failed to send OTP: ${emailResult.error}` });
+      }
+
+      storeOTP(sessionId, email, otp);
+
+      res.json({ 
+        success: true, 
+        sessionId,
+        message: `OTP sent to ${email}` 
+      });
+    } catch (error) {
+      console.error("Error requesting OTP:", error);
+      res.status(500).json({ message: "Failed to send OTP" });
+    }
+  });
+
+  app.post("/api/auth/verify-otp", async (req, res) => {
+    try {
+      const validation = verifyOtpSchema.safeParse(req.body);
+      if (!validation.success) {
+        return res.status(400).json({ message: "Invalid request", errors: validation.error.flatten() });
+      }
+
+      const { sessionId, otp, role } = validation.data;
+
+      const result = verifyOTP(sessionId, otp);
+      if (!result.valid || !result.email) {
+        return res.status(401).json({ message: "Invalid or expired OTP" });
+      }
+
+      let appUser = await storage.getAppUserByEmail(result.email);
       
       if (!appUser) {
-        const authUser = await authStorage.getUser(authUserId);
-        if (authUser && authUser.email) {
-          const pendingUser = await storage.getAppUserByEmail(authUser.email);
-          if (pendingUser) {
-            appUser = await storage.linkAppUserToAuth(pendingUser.id, authUserId);
-          } else {
-            appUser = await storage.createAppUser({
-              authUserId,
-              name: `${authUser.firstName || ""} ${authUser.lastName || ""}`.trim() || "User",
-              email: authUser.email,
-              role: "executive",
-            });
-          }
+        if (role === "manager") {
+          return res.status(403).json({ message: "Manager accounts must be pre-provisioned" });
         }
+        appUser = await storage.createAppUser({
+          authUserId: generateSessionId(),
+          email: result.email,
+          name: result.email.split("@")[0],
+          role: "executive",
+        });
       }
 
+      const token = generateSessionId();
+      createSession(token, appUser.id, appUser.email, appUser.role);
+
+      res.json({ 
+        success: true, 
+        token,
+        user: {
+          id: appUser.id,
+          email: appUser.email,
+          name: appUser.name,
+          role: appUser.role,
+        }
+      });
+    } catch (error) {
+      console.error("Error verifying OTP:", error);
+      res.status(500).json({ message: "Failed to verify OTP" });
+    }
+  });
+
+  app.post("/api/auth/logout", isAuthenticated, async (req: any, res) => {
+    try {
+      const authHeader = req.headers.authorization;
+      if (authHeader && authHeader.startsWith("Bearer ")) {
+        const token = authHeader.substring(7);
+        deleteSession(token);
+      }
+      res.json({ success: true });
+    } catch (error) {
+      console.error("Error logging out:", error);
+      res.status(500).json({ message: "Failed to logout" });
+    }
+  });
+
+  app.get("/api/app-user", isAuthenticated, async (req: any, res) => {
+    try {
+      const appUser = await storage.getAppUserByEmail(req.user.email);
+      if (!appUser) {
+        return res.status(404).json({ message: "User not found" });
+      }
       res.json(appUser);
     } catch (error) {
       console.error("Error fetching app user:", error);
@@ -81,9 +184,7 @@ export async function registerRoutes(
 
   app.get("/api/app-users", isAuthenticated, async (req: any, res) => {
     try {
-      const authUserId = req.user?.claims?.sub;
-      const appUser = await storage.getAppUserByAuthId(authUserId);
-      if (appUser?.role !== "manager") {
+      if (req.user.role !== "manager") {
         return res.status(403).json({ message: "Forbidden" });
       }
       const users = await storage.getAllAppUsers();
@@ -96,9 +197,7 @@ export async function registerRoutes(
 
   app.patch("/api/app-users/:id/role", isAuthenticated, async (req: any, res) => {
     try {
-      const authUserId = req.user?.claims?.sub;
-      const appUser = await storage.getAppUserByAuthId(authUserId);
-      if (appUser?.role !== "manager") {
+      if (req.user.role !== "manager") {
         return res.status(403).json({ message: "Forbidden" });
       }
 
@@ -145,11 +244,9 @@ export async function registerRoutes(
 
   app.post("/api/employees", isAuthenticated, async (req: any, res) => {
     try {
-      const authUserId = req.user?.claims?.sub;
-      
       const validation = insertEmployeeSchema.safeParse({
         ...req.body,
-        createdBy: authUserId,
+        createdBy: req.user.appUserId,
       });
       
       if (!validation.success) {
@@ -216,8 +313,6 @@ export async function registerRoutes(
 
   app.post("/api/attendance/bulk", isAuthenticated, async (req: any, res) => {
     try {
-      const authUserId = req.user?.claims?.sub;
-      
       const validation = bulkAttendanceSchema.safeParse(req.body);
       if (!validation.success) {
         return res.status(400).json({ message: "Invalid attendance data", errors: validation.error.flatten() });
@@ -244,7 +339,7 @@ export async function registerRoutes(
             leaves: entry.leaves || 0,
             lopDays: entry.lopDays || 0,
             paidDays: entry.paidDays,
-            createdBy: authUserId,
+            createdBy: req.user.appUserId,
           });
         }
       }
@@ -258,8 +353,6 @@ export async function registerRoutes(
 
   app.post("/api/attendance/submit", isAuthenticated, async (req: any, res) => {
     try {
-      const authUserId = req.user?.claims?.sub;
-      
       const validation = bulkAttendanceSchema.safeParse(req.body);
       if (!validation.success) {
         return res.status(400).json({ message: "Invalid attendance data", errors: validation.error.flatten() });
@@ -279,7 +372,7 @@ export async function registerRoutes(
             leaves: entry.leaves || 0,
             lopDays: entry.lopDays || 0,
             paidDays: entry.paidDays,
-            createdBy: authUserId,
+            createdBy: req.user.appUserId,
           });
         } else {
           await storage.updateAttendance(attendanceRecord.id, {
@@ -301,7 +394,7 @@ export async function registerRoutes(
             month,
             year,
             status: "pending",
-            createdBy: authUserId,
+            createdBy: req.user.appUserId,
           });
         }
       }
@@ -364,10 +457,7 @@ export async function registerRoutes(
 
   app.post("/api/salary-slips/:id/approve", isAuthenticated, async (req: any, res) => {
     try {
-      const authUserId = req.user?.claims?.sub;
-      const appUser = await storage.getAppUserByAuthId(authUserId);
-      
-      if (appUser?.role !== "manager") {
+      if (req.user.role !== "manager") {
         return res.status(403).json({ message: "Only managers can approve salary slips" });
       }
 
@@ -411,7 +501,7 @@ export async function registerRoutes(
         netSalary: netSalary.toString(),
         amountInWords: numberToWords(Math.round(netSalary)) + " Rupees Only",
         status: "approved",
-        approvedBy: authUserId,
+        approvedBy: req.user.appUserId,
         approvedAt: new Date(),
       });
 
@@ -428,10 +518,7 @@ export async function registerRoutes(
 
   app.post("/api/salary-slips/:id/reject", isAuthenticated, async (req: any, res) => {
     try {
-      const authUserId = req.user?.claims?.sub;
-      const appUser = await storage.getAppUserByAuthId(authUserId);
-      
-      if (appUser?.role !== "manager") {
+      if (req.user.role !== "manager") {
         return res.status(403).json({ message: "Only managers can reject salary slips" });
       }
 
@@ -445,7 +532,7 @@ export async function registerRoutes(
       const slip = await storage.updateSalarySlip(id, {
         status: "rejected",
         rejectionReason: reason,
-        approvedBy: authUserId,
+        approvedBy: req.user.appUserId,
         approvedAt: new Date(),
       });
 
@@ -499,10 +586,7 @@ export async function registerRoutes(
 
   app.post("/api/salary-slips/:id/email", isAuthenticated, async (req: any, res) => {
     try {
-      const authUserId = req.user?.claims?.sub;
-      const appUser = await storage.getAppUserByAuthId(authUserId);
-      
-      if (appUser?.role !== "manager") {
+      if (req.user.role !== "manager") {
         return res.status(403).json({ message: "Only managers can send emails" });
       }
 
