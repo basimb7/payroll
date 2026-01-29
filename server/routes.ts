@@ -7,6 +7,7 @@ import { z } from "zod";
 import { PassThrough } from "stream";
 import { numberToWords } from "./utils";
 import { generateSalarySlipPDF } from "./pdfGenerator";
+import { sendSalarySlipEmail } from "./emailService";
 import { insertEmployeeSchema, insertAttendanceSchema } from "@shared/schema";
 
 const attendanceEntrySchema = z.object({
@@ -519,14 +520,49 @@ export async function registerRoutes(
         return res.status(404).json({ message: "Employee not found" });
       }
 
+      const monthNames = [
+        "January", "February", "March", "April", "May", "June",
+        "July", "August", "September", "October", "November", "December"
+      ];
+      const monthName = monthNames[slip.month - 1];
+      const filename = `salary-slip-${employee.employeeId}-${monthName}-${slip.year}.pdf`;
+
+      const pdfChunks: Buffer[] = [];
+      const pdfStream = new PassThrough();
+      
+      pdfStream.on("data", (chunk) => pdfChunks.push(chunk));
+      
+      await new Promise<void>((resolve, reject) => {
+        pdfStream.on("end", resolve);
+        pdfStream.on("error", reject);
+        generateSalarySlipPDF(slip, employee, pdfStream);
+      });
+
+      const pdfBuffer = Buffer.concat(pdfChunks);
+
+      const emailResult = await sendSalarySlipEmail({
+        to: employee.email,
+        employeeName: employee.name,
+        month: monthName,
+        year: slip.year,
+        pdfBuffer,
+        fileName: filename,
+      });
+
+      if (!emailResult.success) {
+        return res.status(500).json({ 
+          success: false, 
+          message: `Failed to send email: ${emailResult.error}` 
+        });
+      }
+
       await storage.updateSalarySlip(slip.id, {
         emailSent: new Date(),
       });
 
       res.json({ 
         success: true, 
-        message: `Email would be sent to ${employee.email}`,
-        note: "Please configure Resend or SendGrid integration for email delivery"
+        message: `Salary slip sent successfully to ${employee.email}`
       });
     } catch (error) {
       console.error("Error sending email:", error);

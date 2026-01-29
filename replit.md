@@ -66,11 +66,11 @@ npm run dev        # Start development server
 npm run db:push    # Push database schema changes
 ```
 
-## Email Integration (Not Configured)
-The email sending feature is currently a placeholder. To enable actual email delivery:
-1. Set up Resend or SendGrid integration via Replit's integration system
-2. Or manually add RESEND_API_KEY or SENDGRID_API_KEY as a secret
-3. Update server/routes.ts email endpoint to use the email service
+## Email Integration (Configured with Resend)
+Email sending is now fully functional using Resend API. Salary slips are sent as PDF attachments.
+- RESEND_API_KEY secret is configured
+- Emails include professional HTML template with salary slip PDF attachment
+- Note: For production, update the "from" address in server/emailService.ts with your verified domain
 
 ## Recent Changes
 - Initial implementation with Replit Auth integration
