@@ -84,8 +84,8 @@ export default function Landing() {
       }
 
       login(data.token, data.user);
-      setShowLogin(false);
       toast({ title: "Welcome!", description: `Logged in as ${data.user.name}` });
+      window.location.reload();
     } catch (error) {
       toast({ title: "Error", description: "Failed to verify OTP", variant: "destructive" });
     } finally {
