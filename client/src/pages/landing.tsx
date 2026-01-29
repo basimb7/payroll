@@ -22,14 +22,54 @@ import {
 
 export default function Landing() {
   const [showLogin, setShowLogin] = useState(false);
-  const [step, setStep] = useState<"email" | "otp">("email");
+  const [step, setStep] = useState<"email" | "otp" | "password">("email");
   const [role, setRole] = useState<"executive" | "manager">("executive");
   const [email, setEmail] = useState("");
   const [otp, setOtp] = useState("");
+  const [password, setPassword] = useState("");
   const [sessionId, setSessionId] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const { login } = useAuth();
   const { toast } = useToast();
+
+  const handleContinue = async () => {
+    if (!email) {
+      toast({ title: "Error", description: "Please enter your email", variant: "destructive" });
+      return;
+    }
+
+    setIsLoading(true);
+    try {
+      const checkRes = await fetch("/api/auth/check-login-method", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email }),
+      });
+
+      const checkData = await checkRes.json();
+
+      if (checkData.userExists && checkData.role && checkData.role !== role) {
+        toast({ 
+          title: "Role Mismatch", 
+          description: `This email is registered as ${checkData.role}. Please select the correct role.`,
+          variant: "destructive" 
+        });
+        setIsLoading(false);
+        return;
+      }
+
+      if (checkData.usePassword) {
+        setStep("password");
+        setIsLoading(false);
+        return;
+      }
+
+      await handleRequestOTP();
+    } catch (error) {
+      toast({ title: "Error", description: "Failed to check login method", variant: "destructive" });
+      setIsLoading(false);
+    }
+  };
 
   const handleRequestOTP = async () => {
     if (!email) {
@@ -57,6 +97,37 @@ export default function Landing() {
       toast({ title: "OTP Sent", description: `Check your email at ${email}` });
     } catch (error) {
       toast({ title: "Error", description: "Failed to send OTP", variant: "destructive" });
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handlePasswordLogin = async () => {
+    if (!password) {
+      toast({ title: "Error", description: "Please enter your password", variant: "destructive" });
+      return;
+    }
+
+    setIsLoading(true);
+    try {
+      const res = await fetch("/api/auth/password-login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password }),
+      });
+
+      const data = await res.json();
+      
+      if (!res.ok) {
+        toast({ title: "Error", description: data.message, variant: "destructive" });
+        return;
+      }
+
+      login(data.token, data.user);
+      toast({ title: "Welcome!", description: `Logged in as ${data.user.name}` });
+      window.location.reload();
+    } catch (error) {
+      toast({ title: "Error", description: "Failed to login", variant: "destructive" });
     } finally {
       setIsLoading(false);
     }
@@ -97,6 +168,7 @@ export default function Landing() {
     setStep("email");
     setEmail("");
     setOtp("");
+    setPassword("");
     setSessionId("");
   };
 
@@ -216,10 +288,14 @@ export default function Landing() {
       <Dialog open={showLogin} onOpenChange={(open) => { setShowLogin(open); if (!open) resetLogin(); }}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>{step === "email" ? "Login to PaySlip Pro" : "Enter OTP"}</DialogTitle>
+            <DialogTitle>
+              {step === "email" ? "Login to PaySlip Pro" : step === "password" ? "Enter Password" : "Enter OTP"}
+            </DialogTitle>
             <DialogDescription>
               {step === "email" 
-                ? "Select your role and enter your email to receive a one-time password."
+                ? "Select your role and enter your email to continue."
+                : step === "password"
+                ? `Enter your password for ${email}`
                 : `We've sent a 6-digit code to ${email}`
               }
             </DialogDescription>
@@ -255,13 +331,43 @@ export default function Landing() {
 
               <Button 
                 className="w-full" 
-                onClick={handleRequestOTP} 
+                onClick={handleContinue} 
                 disabled={isLoading}
-                data-testid="button-send-otp"
+                data-testid="button-continue"
               >
                 {isLoading ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
-                Send OTP
+                Continue
               </Button>
+            </div>
+          ) : step === "password" ? (
+            <div className="space-y-6">
+              <div className="space-y-2">
+                <Label htmlFor="password">Password</Label>
+                <Input
+                  id="password"
+                  type="password"
+                  placeholder="Enter your password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && handlePasswordLogin()}
+                  data-testid="input-password"
+                />
+              </div>
+
+              <div className="flex gap-3">
+                <Button variant="outline" className="flex-1" onClick={resetLogin}>
+                  Back
+                </Button>
+                <Button 
+                  className="flex-1" 
+                  onClick={handlePasswordLogin} 
+                  disabled={isLoading || !password}
+                  data-testid="button-login-password"
+                >
+                  {isLoading ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
+                  Login
+                </Button>
+              </div>
             </div>
           ) : (
             <div className="space-y-6">

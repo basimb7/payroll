@@ -2,8 +2,17 @@ import { Request, Response, NextFunction } from "express";
 import { Resend } from "resend";
 import { storage } from "./storage";
 import crypto from "crypto";
+import bcrypt from "bcrypt";
 
 const resend = new Resend(process.env.RESEND_API_KEY);
+
+export async function hashPassword(password: string): Promise<string> {
+  return bcrypt.hash(password, 10);
+}
+
+export async function verifyPassword(password: string, hash: string): Promise<boolean> {
+  return bcrypt.compare(password, hash);
+}
 
 const otpStore = new Map<string, { otp: string; expiresAt: Date; email: string }>();
 

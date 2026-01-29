@@ -14,6 +14,8 @@ export interface IStorage {
   updateAppUserRole(id: string, role: "executive" | "manager"): Promise<AppUser | undefined>;
   linkAppUserToAuth(id: string, authUserId: string): Promise<AppUser | undefined>;
   getAllAppUsers(): Promise<AppUser[]>;
+  updateUserPassword(id: string, passwordHash: string): Promise<AppUser | undefined>;
+  setUserPasswordLogin(id: string, usePassword: boolean, passwordHash?: string): Promise<AppUser | undefined>;
   
   getEmployee(id: string): Promise<Employee | undefined>;
   getEmployeeByEmployeeId(employeeId: string): Promise<Employee | undefined>;
@@ -64,6 +66,20 @@ export class DatabaseStorage implements IStorage {
 
   async linkAppUserToAuth(id: string, authUserId: string): Promise<AppUser | undefined> {
     const [updated] = await db.update(appUsers).set({ authUserId }).where(eq(appUsers.id, id)).returning();
+    return updated;
+  }
+
+  async updateUserPassword(id: string, passwordHash: string): Promise<AppUser | undefined> {
+    const [updated] = await db.update(appUsers).set({ passwordHash }).where(eq(appUsers.id, id)).returning();
+    return updated;
+  }
+
+  async setUserPasswordLogin(id: string, usePassword: boolean, passwordHash?: string): Promise<AppUser | undefined> {
+    const updates: any = { usePassword: usePassword ? "true" : "false" };
+    if (passwordHash) {
+      updates.passwordHash = passwordHash;
+    }
+    const [updated] = await db.update(appUsers).set(updates).where(eq(appUsers.id, id)).returning();
     return updated;
   }
 

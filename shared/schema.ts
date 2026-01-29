@@ -14,6 +14,8 @@ export const appUsers = pgTable("app_users", {
   role: userRoleEnum("role").notNull().default("executive"),
   name: varchar("name").notNull(),
   email: varchar("email").notNull(),
+  passwordHash: varchar("password_hash"),
+  usePassword: varchar("use_password").default("false"),
 });
 
 export const employees = pgTable("employees", {

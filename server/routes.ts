@@ -9,7 +9,9 @@ import {
   verifyOTP, 
   generateSessionId,
   createSession,
-  deleteSession
+  deleteSession,
+  hashPassword,
+  verifyPassword
 } from "./auth";
 import { z } from "zod";
 import { PassThrough } from "stream";
@@ -58,6 +60,17 @@ const verifyOtpSchema = z.object({
   sessionId: z.string(),
   otp: z.string().length(6),
   role: z.enum(["executive", "manager"]),
+});
+
+const passwordLoginSchema = z.object({
+  email: z.string().email(),
+  password: z.string().min(6),
+});
+
+const setPasswordSchema = z.object({
+  userId: z.string(),
+  password: z.string().min(6),
+  enablePasswordLogin: z.boolean(),
 });
 
 export async function registerRoutes(
@@ -166,6 +179,98 @@ export async function registerRoutes(
     } catch (error) {
       console.error("Error logging out:", error);
       res.status(500).json({ message: "Failed to logout" });
+    }
+  });
+
+  app.post("/api/auth/check-login-method", async (req, res) => {
+    try {
+      const { email } = req.body;
+      if (!email || typeof email !== "string") {
+        return res.status(400).json({ message: "Email is required" });
+      }
+
+      const user = await storage.getAppUserByEmail(email);
+      if (!user) {
+        return res.json({ usePassword: false, userExists: false });
+      }
+
+      res.json({ 
+        usePassword: user.usePassword === "true", 
+        userExists: true,
+        role: user.role 
+      });
+    } catch (error) {
+      console.error("Error checking login method:", error);
+      res.status(500).json({ message: "Failed to check login method" });
+    }
+  });
+
+  app.post("/api/auth/password-login", async (req, res) => {
+    try {
+      const validation = passwordLoginSchema.safeParse(req.body);
+      if (!validation.success) {
+        return res.status(400).json({ message: "Invalid email or password", errors: validation.error.flatten() });
+      }
+
+      const { email, password } = validation.data;
+
+      const user = await storage.getAppUserByEmail(email);
+      if (!user) {
+        return res.status(401).json({ message: "Invalid email or password" });
+      }
+
+      if (user.usePassword !== "true" || !user.passwordHash) {
+        return res.status(401).json({ message: "Password login not enabled for this account" });
+      }
+
+      const isValid = await verifyPassword(password, user.passwordHash);
+      if (!isValid) {
+        return res.status(401).json({ message: "Invalid email or password" });
+      }
+
+      const token = generateSessionId();
+      createSession(token, user.id, user.email, user.role);
+
+      res.json({ 
+        success: true, 
+        token,
+        user: {
+          id: user.id,
+          email: user.email,
+          name: user.name,
+          role: user.role,
+        }
+      });
+    } catch (error) {
+      console.error("Error with password login:", error);
+      res.status(500).json({ message: "Failed to login" });
+    }
+  });
+
+  app.post("/api/app-users/:id/set-password", isAuthenticated, async (req: any, res) => {
+    try {
+      if (req.user.role !== "manager") {
+        return res.status(403).json({ message: "Only managers can set user passwords" });
+      }
+
+      const { id } = req.params;
+      const { password, enablePasswordLogin } = req.body;
+
+      if (!password || typeof password !== "string" || password.length < 6) {
+        return res.status(400).json({ message: "Password must be at least 6 characters" });
+      }
+
+      const hash = await hashPassword(password);
+      const updated = await storage.setUserPasswordLogin(id, enablePasswordLogin !== false, hash);
+
+      if (!updated) {
+        return res.status(404).json({ message: "User not found" });
+      }
+
+      res.json({ success: true, message: "Password set successfully" });
+    } catch (error) {
+      console.error("Error setting password:", error);
+      res.status(500).json({ message: "Failed to set password" });
     }
   });
 
