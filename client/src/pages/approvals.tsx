@@ -126,7 +126,7 @@ export default function ApprovalsPage() {
 
   const handleSelectSlip = (slip: SalarySlipWithEmployee) => {
     setSelectedSlip(slip);
-    const grossWages = parseFloat(slip.employee.grossWages);
+    const grossWages = parseFloat(slip.employee.grossWages || "0");
     const basicDa = Math.round(grossWages * 0.5);
     const hra = Math.round(grossWages * 0.2);
     const conveyance = Math.round(grossWages * 0.1);
@@ -134,11 +134,17 @@ export default function ApprovalsPage() {
     const other = grossWages - basicDa - hra - conveyance - special;
     const pt = 208.34;
 
+    const att = slip.attendance;
+    const totalWorkingDays = att?.totalWorkingDays ?? 31;
+    const leaves = att?.leaves ?? 0;
+    const lopDays = att?.lopDays ?? 0;
+    const paidDays = att?.paidDays ?? (totalWorkingDays - lopDays);
+
     setPaymentData({
-      totalWorkingDays: "31",
-      leaves: "0",
-      lopDays: "0",
-      paidDays: "31",
+      totalWorkingDays: totalWorkingDays.toString(),
+      leaves: leaves.toString(),
+      lopDays: lopDays.toString(),
+      paidDays: paidDays.toString(),
       basicDa: basicDa.toString(),
       hra: hra.toString(),
       conveyanceAllowance: conveyance.toString(),

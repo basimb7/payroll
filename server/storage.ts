@@ -5,7 +5,7 @@ import {
   type SalarySlip, type InsertSalarySlip, salarySlips,
 } from "@shared/schema";
 import { db } from "./db";
-import { eq, and, desc } from "drizzle-orm";
+import { eq, and, desc, ne } from "drizzle-orm";
 
 export interface IStorage {
   getAppUserByAuthId(authUserId: string): Promise<AppUser | undefined>;
@@ -37,6 +37,7 @@ export interface IStorage {
   createSalarySlip(slip: InsertSalarySlip): Promise<SalarySlip>;
   updateSalarySlip(id: string, slip: Partial<InsertSalarySlip>): Promise<SalarySlip | undefined>;
   getSalarySlipsWithEmployees(month: number, year: number): Promise<(SalarySlip & { employee: Employee })[]>;
+  getProcessedSalarySlips(): Promise<SalarySlip[]>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -167,6 +168,12 @@ export class DatabaseStorage implements IStorage {
   async updateSalarySlip(id: string, slip: Partial<InsertSalarySlip>): Promise<SalarySlip | undefined> {
     const [updated] = await db.update(salarySlips).set(slip).where(eq(salarySlips.id, id)).returning();
     return updated;
+  }
+
+  async getProcessedSalarySlips(): Promise<SalarySlip[]> {
+    return db.select().from(salarySlips)
+      .where(ne(salarySlips.status, "pending"))
+      .orderBy(desc(salarySlips.approvedAt));
   }
 
   async getSalarySlipsWithEmployees(month: number, year: number): Promise<(SalarySlip & { employee: Employee })[]> {

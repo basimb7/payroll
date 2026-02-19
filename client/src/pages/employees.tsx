@@ -27,12 +27,12 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { useToast } from "@/hooks/use-toast";
 import { Plus, Search, Edit, Trash2, Users } from "lucide-react";
-import type { Employee, InsertEmployee } from "@shared/schema";
+import type { Employee, InsertEmployee, AppUser } from "@shared/schema";
 import { z } from "zod";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatCurrency } from "@/lib/constants";
 
-const employeeFormSchema = z.object({
+const employeeFormSchemaBase = z.object({
   employeeId: z.string().min(1, "Employee ID is required"),
   name: z.string().min(1, "Name is required"),
   designation: z.string().min(1, "Designation is required"),
@@ -43,16 +43,25 @@ const employeeFormSchema = z.object({
   uan: z.string().optional(),
   pfNo: z.string().optional(),
   esiNo: z.string().optional(),
-  grossWages: z.string().min(1, "Gross wages is required"),
+  grossWages: z.string().optional(),
 });
 
-type EmployeeFormData = z.infer<typeof employeeFormSchema>;
+type EmployeeFormData = z.infer<typeof employeeFormSchemaBase>;
 
 export default function EmployeesPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingEmployee, setEditingEmployee] = useState<Employee | null>(null);
   const { toast } = useToast();
+
+  const { data: appUser } = useQuery<AppUser>({
+    queryKey: ["/api/app-user"],
+  });
+  const isManager = appUser?.role === "manager";
+
+  const employeeFormSchema = isManager
+    ? employeeFormSchemaBase.extend({ grossWages: z.string().min(1, "Gross wages is required") })
+    : employeeFormSchemaBase;
 
   const { data: employees, isLoading } = useQuery<Employee[]>({
     queryKey: ["/api/employees"],
@@ -128,7 +137,7 @@ export default function EmployeesPage() {
       uan: employee.uan || "",
       pfNo: employee.pfNo || "",
       esiNo: employee.esiNo || "",
-      grossWages: employee.grossWages,
+      grossWages: employee.grossWages || "",
     });
     setDialogOpen(true);
   };
@@ -260,19 +269,21 @@ export default function EmployeesPage() {
                       </FormItem>
                     )}
                   />
-                  <FormField
-                    control={form.control}
-                    name="grossWages"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Gross Wages (Monthly) *</FormLabel>
-                        <FormControl>
-                          <Input type="number" placeholder="50000" {...field} data-testid="input-gross-wages" />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
+                  {isManager && (
+                    <FormField
+                      control={form.control}
+                      name="grossWages"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Gross Wages (Monthly) *</FormLabel>
+                          <FormControl>
+                            <Input type="number" placeholder="50000" {...field} data-testid="input-gross-wages" />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                  )}
                   <FormField
                     control={form.control}
                     name="accountNo"
@@ -382,7 +393,7 @@ export default function EmployeesPage() {
                     <TableHead>Designation</TableHead>
                     <TableHead>Department</TableHead>
                     <TableHead>Email</TableHead>
-                    <TableHead>Gross Wages</TableHead>
+                    {isManager && <TableHead>Gross Wages</TableHead>}
                     <TableHead className="text-right">Actions</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -394,7 +405,7 @@ export default function EmployeesPage() {
                       <TableCell>{employee.designation}</TableCell>
                       <TableCell>{employee.department}</TableCell>
                       <TableCell>{employee.email}</TableCell>
-                      <TableCell>{formatCurrency(employee.grossWages)}</TableCell>
+                      {isManager && <TableCell>{formatCurrency(employee.grossWages)}</TableCell>}
                       <TableCell className="text-right">
                         <div className="flex items-center justify-end gap-2">
                           <Button

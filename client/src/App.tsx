@@ -14,6 +14,7 @@ import ManagerDashboard from "@/pages/manager-dashboard";
 import EmployeesPage from "@/pages/employees";
 import AttendancePage from "@/pages/attendance";
 import ApprovalsPage from "@/pages/approvals";
+import ApprovalHistoryPage from "@/pages/approval-history";
 import SalarySlipsPage from "@/pages/salary-slips";
 import UserManagementPage from "@/pages/users";
 import type { AppUser } from "@shared/schema";
@@ -59,6 +60,7 @@ function AuthenticatedRouter() {
       {isManager && (
         <>
           <Route path="/approvals" component={ApprovalsPage} />
+          <Route path="/approval-history" component={ApprovalHistoryPage} />
           <Route path="/salary-slips" component={SalarySlipsPage} />
           <Route path="/users" component={UserManagementPage} />
         </>

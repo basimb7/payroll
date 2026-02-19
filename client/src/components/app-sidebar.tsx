@@ -11,7 +11,7 @@ import {
   SidebarMenuItem,
   SidebarFooter,
 } from "@/components/ui/sidebar";
-import { LayoutDashboard, Users, Calendar, FileCheck, LogOut, Settings, User } from "lucide-react";
+import { LayoutDashboard, Users, Calendar, FileCheck, LogOut, Settings, User, History } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { useQuery } from "@tanstack/react-query";
 import type { AppUser } from "@shared/schema";
@@ -27,6 +27,7 @@ const executiveItems = [
 const managerItems = [
   { title: "Dashboard", url: "/", icon: LayoutDashboard },
   { title: "Approvals", url: "/approvals", icon: FileCheck },
+  { title: "Approval History", url: "/approval-history", icon: History },
   { title: "Employees", url: "/employees", icon: Users },
   { title: "Salary Slips", url: "/salary-slips", icon: Calendar },
 ];

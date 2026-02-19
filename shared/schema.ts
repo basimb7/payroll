@@ -30,7 +30,7 @@ export const employees = pgTable("employees", {
   uan: varchar("uan"),
   pfNo: varchar("pf_no"),
   esiNo: varchar("esi_no"),
-  grossWages: numeric("gross_wages", { precision: 12, scale: 2 }).notNull(),
+  grossWages: numeric("gross_wages", { precision: 12, scale: 2 }).default("0"),
   createdAt: timestamp("created_at").defaultNow(),
   createdBy: varchar("created_by"),
 });

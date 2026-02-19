@@ -522,15 +522,38 @@ export async function registerRoutes(
       const slips = await storage.getPendingSalarySlips();
       const employees = await storage.getAllEmployees();
       
+      const slipsWithEmployees = await Promise.all(
+        slips.map(async (slip) => {
+          const employee = employees.find(e => e.id === slip.employeeId);
+          const attendanceRecord = slip.attendanceId ? await storage.getAttendance(slip.attendanceId) : undefined;
+          return { ...slip, employee, attendance: attendanceRecord };
+        })
+      );
+
+      res.json(slipsWithEmployees.filter(s => s.employee));
+    } catch (error) {
+      console.error("Error fetching pending slips:", error);
+      res.status(500).json({ message: "Failed to fetch pending slips" });
+    }
+  });
+
+  app.get("/api/salary-slips/processed", isAuthenticated, async (req: any, res) => {
+    try {
+      if (req.user.role !== "manager") {
+        return res.status(403).json({ message: "Only managers can view approval history" });
+      }
+      const slips = await storage.getProcessedSalarySlips();
+      const employeesList = await storage.getAllEmployees();
+      
       const slipsWithEmployees = slips.map(slip => {
-        const employee = employees.find(e => e.id === slip.employeeId);
+        const employee = employeesList.find(e => e.id === slip.employeeId);
         return { ...slip, employee };
       }).filter(s => s.employee);
 
       res.json(slipsWithEmployees);
     } catch (error) {
-      console.error("Error fetching pending slips:", error);
-      res.status(500).json({ message: "Failed to fetch pending slips" });
+      console.error("Error fetching processed slips:", error);
+      res.status(500).json({ message: "Failed to fetch approval history" });
     }
   });
 
