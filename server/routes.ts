@@ -41,10 +41,16 @@ const paymentDetailsSchema = z.object({
   specialAllowance: z.string().or(z.number()).optional(),
   otherAllowances: z.string().or(z.number()).optional(),
   wellnessReimbursement: z.string().or(z.number()).optional(),
-  esi: z.string().or(z.number()).optional(),
-  pf: z.string().or(z.number()).optional(),
+  wellnessVoucherNo: z.string().optional(),
   pt: z.string().or(z.number()).optional(),
   lopDeduction: z.string().or(z.number()).optional(),
+  tds: z.string().or(z.number()).optional(),
+  esi: z.string().or(z.number()).optional(),
+  pf: z.string().or(z.number()).optional(),
+  totalWorkingDays: z.number().optional(),
+  leaves: z.number().optional(),
+  lopDays: z.number().optional(),
+  paidDays: z.number().optional(),
 });
 
 const roleUpdateSchema = z.object({
@@ -581,14 +587,29 @@ export async function registerRoutes(
       const specialAllowance = parseFloat(String(paymentData.specialAllowance || "0"));
       const otherAllowances = parseFloat(String(paymentData.otherAllowances || "0"));
       const wellnessReimbursement = parseFloat(String(paymentData.wellnessReimbursement || "0"));
-      const esi = parseFloat(String(paymentData.esi || "0"));
-      const pf = parseFloat(String(paymentData.pf || "0"));
       const pt = parseFloat(String(paymentData.pt || "0"));
       const lopDeduction = parseFloat(String(paymentData.lopDeduction || "0"));
+      const tds = parseFloat(String(paymentData.tds || "0"));
+      const esi = parseFloat(String(paymentData.esi || "0"));
+      const pf = parseFloat(String(paymentData.pf || "0"));
 
       const totalEarnings = basicDa + hra + conveyanceAllowance + specialAllowance + otherAllowances + wellnessReimbursement;
-      const totalDeductions = esi + pf + pt + lopDeduction;
+      const totalDeductions = pt + lopDeduction + tds + esi + pf;
       const netSalary = totalEarnings - totalDeductions;
+
+      const existingSlip = await storage.getSalarySlip(id);
+      if (!existingSlip) {
+        return res.status(404).json({ message: "Salary slip not found" });
+      }
+
+      if (paymentData.totalWorkingDays !== undefined) {
+        await storage.updateAttendance(existingSlip.attendanceId, {
+          totalWorkingDays: paymentData.totalWorkingDays,
+          leaves: paymentData.leaves || 0,
+          lopDays: paymentData.lopDays || 0,
+          paidDays: paymentData.paidDays || paymentData.totalWorkingDays,
+        });
+      }
 
       const slip = await storage.updateSalarySlip(id, {
         basicDa: basicDa.toString(),
@@ -597,10 +618,12 @@ export async function registerRoutes(
         specialAllowance: specialAllowance.toString(),
         otherAllowances: otherAllowances.toString(),
         wellnessReimbursement: wellnessReimbursement.toString(),
-        esi: esi.toString(),
-        pf: pf.toString(),
+        wellnessVoucherNo: paymentData.wellnessVoucherNo || null,
         pt: pt.toString(),
         lopDeduction: lopDeduction.toString(),
+        tds: tds.toString(),
+        esi: esi.toString(),
+        pf: pf.toString(),
         totalEarnings: totalEarnings.toString(),
         totalDeductions: totalDeductions.toString(),
         netSalary: netSalary.toString(),

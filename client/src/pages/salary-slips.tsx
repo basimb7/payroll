@@ -287,7 +287,7 @@ export default function SalarySlipsPage() {
                         <span>{formatCurrency(viewingSlip.hra)}</span>
                       </div>
                       <div className="flex justify-between">
-                        <span>Conveyance</span>
+                        <span>Conveyance Allowance</span>
                         <span>{formatCurrency(viewingSlip.conveyanceAllowance)}</span>
                       </div>
                       <div className="flex justify-between">
@@ -299,7 +299,7 @@ export default function SalarySlipsPage() {
                         <span>{formatCurrency(viewingSlip.otherAllowances)}</span>
                       </div>
                       <div className="flex justify-between">
-                        <span>Wellness</span>
+                        <span>Wellness Reimbursement</span>
                         <span>{formatCurrency(viewingSlip.wellnessReimbursement)}</span>
                       </div>
                       <Separator />
@@ -314,20 +314,24 @@ export default function SalarySlipsPage() {
                     <h4 className="font-medium mb-3">Deductions</h4>
                     <div className="space-y-2 text-sm">
                       <div className="flex justify-between">
-                        <span>ESI</span>
-                        <span>{formatCurrency(viewingSlip.esi)}</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span>PF</span>
-                        <span>{formatCurrency(viewingSlip.pf)}</span>
-                      </div>
-                      <div className="flex justify-between">
                         <span>Professional Tax</span>
                         <span>{formatCurrency(viewingSlip.pt)}</span>
                       </div>
                       <div className="flex justify-between">
                         <span>LOP Deduction</span>
                         <span>{formatCurrency(viewingSlip.lopDeduction)}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span>TDS</span>
+                        <span>{formatCurrency(viewingSlip.tds)}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span>ESI</span>
+                        <span>{formatCurrency(viewingSlip.esi)}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span>EPF</span>
+                        <span>{formatCurrency(viewingSlip.pf)}</span>
                       </div>
                       <Separator />
                       <div className="flex justify-between font-medium">

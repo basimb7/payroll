@@ -46,6 +46,7 @@ export function generateSalarySlipPDF(
     ["UAN", employee.uan || "-"],
     ["PF No", employee.pfNo || "-"],
     ["ESI No", employee.esiNo || "-"],
+    ["Gross Wages", `Rs. ${formatCurrency(employee.grossWages)}`],
   ];
 
   doc.font("Helvetica").fontSize(9);
@@ -86,10 +87,11 @@ export function generateSalarySlipPDF(
   ];
 
   const deductions = [
-    ["ESI", slip.esi],
-    ["PF", slip.pf],
     ["Professional Tax", slip.pt],
-    ["LOP Deductions", slip.lopDeduction],
+    ["LOP Deduction", slip.lopDeduction],
+    ["TDS", slip.tds],
+    ["ESI", slip.esi],
+    ["EPF", slip.pf],
   ];
 
   doc.font("Helvetica").fontSize(9);
@@ -125,7 +127,7 @@ export function generateSalarySlipPDF(
 
   doc.font("Helvetica-Bold").fontSize(12);
   doc.text("NET SALARY:", earningsX, y);
-  doc.text(formatCurrency(slip.netSalary), 200, y);
+  doc.text(`Rs. ${formatCurrency(slip.netSalary)}`, 200, y);
 
   y += 25;
   doc.font("Helvetica").fontSize(9);

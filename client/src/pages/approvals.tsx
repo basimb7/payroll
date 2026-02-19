@@ -14,48 +14,55 @@ import {
   DialogTitle,
   DialogFooter,
 } from "@/components/ui/dialog";
-import {
-  Accordion,
-  AccordionContent,
-  AccordionItem,
-  AccordionTrigger,
-} from "@/components/ui/accordion";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { useToast } from "@/hooks/use-toast";
-import { Check, X, FileText, Mail, Download, Clock, User } from "lucide-react";
-import type { SalarySlip, Employee } from "@shared/schema";
+import { Check, X, Clock, User } from "lucide-react";
+import type { SalarySlip, Employee, Attendance } from "@shared/schema";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getMonthName, formatCurrency, numberToWords } from "@/lib/constants";
+import { ScrollArea } from "@/components/ui/scroll-area";
 
-type SalarySlipWithEmployee = SalarySlip & { employee: Employee };
+type SalarySlipWithEmployee = SalarySlip & { employee: Employee; attendance?: Attendance };
 
 interface PaymentFormData {
+  totalWorkingDays: string;
+  leaves: string;
+  lopDays: string;
+  paidDays: string;
   basicDa: string;
   hra: string;
   conveyanceAllowance: string;
   specialAllowance: string;
   otherAllowances: string;
   wellnessReimbursement: string;
-  esi: string;
-  pf: string;
+  wellnessVoucherNo: string;
   pt: string;
   lopDeduction: string;
+  tds: string;
+  esi: string;
+  pf: string;
 }
 
 export default function ApprovalsPage() {
   const [selectedSlip, setSelectedSlip] = useState<SalarySlipWithEmployee | null>(null);
   const [paymentData, setPaymentData] = useState<PaymentFormData>({
+    totalWorkingDays: "31",
+    leaves: "0",
+    lopDays: "0",
+    paidDays: "31",
     basicDa: "",
     hra: "",
     conveyanceAllowance: "",
     specialAllowance: "",
     otherAllowances: "",
     wellnessReimbursement: "",
-    esi: "",
-    pf: "",
+    wellnessVoucherNo: "",
     pt: "",
-    lopDeduction: "",
+    lopDeduction: "0",
+    tds: "0",
+    esi: "0",
+    pf: "0",
   });
   const [rejectDialogOpen, setRejectDialogOpen] = useState(false);
   const [rejectionReason, setRejectionReason] = useState("");
@@ -66,7 +73,7 @@ export default function ApprovalsPage() {
   });
 
   const approveMutation = useMutation({
-    mutationFn: (data: { id: string; paymentData: PaymentFormData }) =>
+    mutationFn: (data: { id: string; paymentData: any }) =>
       apiRequest("POST", `/api/salary-slips/${data.id}/approve`, data.paymentData),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/salary-slips"] });
@@ -98,16 +105,22 @@ export default function ApprovalsPage() {
 
   const resetPaymentData = () => {
     setPaymentData({
+      totalWorkingDays: "31",
+      leaves: "0",
+      lopDays: "0",
+      paidDays: "31",
       basicDa: "",
       hra: "",
       conveyanceAllowance: "",
       specialAllowance: "",
       otherAllowances: "",
       wellnessReimbursement: "",
-      esi: "",
-      pf: "",
+      wellnessVoucherNo: "",
       pt: "",
-      lopDeduction: "",
+      lopDeduction: "0",
+      tds: "0",
+      esi: "0",
+      pf: "0",
     });
   };
 
@@ -116,23 +129,42 @@ export default function ApprovalsPage() {
     const grossWages = parseFloat(slip.employee.grossWages);
     const basicDa = Math.round(grossWages * 0.5);
     const hra = Math.round(grossWages * 0.2);
-    const conveyance = 1600;
-    const special = grossWages - basicDa - hra - conveyance;
-    const pf = Math.round(basicDa * 0.12);
-    const pt = 200;
+    const conveyance = Math.round(grossWages * 0.1);
+    const special = Math.round(grossWages * 0.09);
+    const other = grossWages - basicDa - hra - conveyance - special;
+    const pt = 208.34;
 
     setPaymentData({
+      totalWorkingDays: "31",
+      leaves: "0",
+      lopDays: "0",
+      paidDays: "31",
       basicDa: basicDa.toString(),
       hra: hra.toString(),
       conveyanceAllowance: conveyance.toString(),
       specialAllowance: Math.max(0, special).toString(),
-      otherAllowances: "0",
+      otherAllowances: Math.max(0, other).toString(),
       wellnessReimbursement: "0",
-      esi: "0",
-      pf: pf.toString(),
+      wellnessVoucherNo: "",
       pt: pt.toString(),
       lopDeduction: "0",
+      tds: "0",
+      esi: "0",
+      pf: "0",
     });
+  };
+
+  const updateField = (field: keyof PaymentFormData, value: string) => {
+    const updated = { ...paymentData, [field]: value };
+
+    if (field === "totalWorkingDays" || field === "leaves" || field === "lopDays") {
+      const totalDays = parseInt(updated.totalWorkingDays || "0");
+      const leaves = parseInt(updated.leaves || "0");
+      const lopDays = parseInt(updated.lopDays || "0");
+      updated.paidDays = Math.max(0, totalDays - lopDays).toString();
+    }
+
+    setPaymentData(updated);
   };
 
   const calculateTotals = () => {
@@ -145,16 +177,31 @@ export default function ApprovalsPage() {
       parseFloat(paymentData.wellnessReimbursement || "0");
 
     const deductions =
-      parseFloat(paymentData.esi || "0") +
-      parseFloat(paymentData.pf || "0") +
       parseFloat(paymentData.pt || "0") +
-      parseFloat(paymentData.lopDeduction || "0");
+      parseFloat(paymentData.lopDeduction || "0") +
+      parseFloat(paymentData.tds || "0") +
+      parseFloat(paymentData.esi || "0") +
+      parseFloat(paymentData.pf || "0");
 
     return {
       totalEarnings: earnings,
       totalDeductions: deductions,
       netSalary: earnings - deductions,
     };
+  };
+
+  const handleApprove = () => {
+    if (!selectedSlip) return;
+    approveMutation.mutate({
+      id: selectedSlip.id,
+      paymentData: {
+        ...paymentData,
+        totalWorkingDays: parseInt(paymentData.totalWorkingDays || "0"),
+        leaves: parseInt(paymentData.leaves || "0"),
+        lopDays: parseInt(paymentData.lopDays || "0"),
+        paidDays: parseInt(paymentData.paidDays || "0"),
+      },
+    });
   };
 
   const totals = calculateTotals();
@@ -236,159 +283,233 @@ export default function ApprovalsPage() {
             <CardHeader className="pb-3">
               <div className="flex items-center justify-between gap-4">
                 <div>
-                  <CardTitle className="text-lg">Payment Details</CardTitle>
+                  <CardTitle className="text-lg">Salary Details</CardTitle>
                   <CardDescription>
                     {selectedSlip.employee.name} - {getMonthName(selectedSlip.month)} {selectedSlip.year}
                   </CardDescription>
                 </div>
+                <div className="text-right">
+                  <p className="text-sm text-muted-foreground">Gross Wages</p>
+                  <p className="font-bold text-lg">{formatCurrency(selectedSlip.employee.grossWages)}</p>
+                </div>
               </div>
             </CardHeader>
-            <CardContent className="space-y-6">
-              <div>
-                <h4 className="font-medium mb-3">Earnings</h4>
-                <div className="grid grid-cols-2 gap-4">
+            <CardContent>
+              <ScrollArea className="h-[calc(100vh-300px)]">
+                <div className="space-y-6 pr-4">
                   <div>
-                    <Label className="text-sm">Basic + DA</Label>
-                    <Input
-                      type="number"
-                      value={paymentData.basicDa}
-                      onChange={(e) => setPaymentData({ ...paymentData, basicDa: e.target.value })}
-                      data-testid="input-basic-da"
-                    />
+                    <h4 className="font-medium mb-3">Attendance</h4>
+                    <div className="grid grid-cols-2 gap-4">
+                      <div>
+                        <Label className="text-sm">Total Working Days</Label>
+                        <Input
+                          type="number"
+                          value={paymentData.totalWorkingDays}
+                          onChange={(e) => updateField("totalWorkingDays", e.target.value)}
+                          data-testid="input-working-days"
+                        />
+                      </div>
+                      <div>
+                        <Label className="text-sm">Leaves</Label>
+                        <Input
+                          type="number"
+                          value={paymentData.leaves}
+                          onChange={(e) => updateField("leaves", e.target.value)}
+                          data-testid="input-leaves"
+                        />
+                      </div>
+                      <div>
+                        <Label className="text-sm">LOP Days</Label>
+                        <Input
+                          type="number"
+                          value={paymentData.lopDays}
+                          onChange={(e) => updateField("lopDays", e.target.value)}
+                          data-testid="input-lop-days"
+                        />
+                      </div>
+                      <div>
+                        <Label className="text-sm">Paid Days</Label>
+                        <Input
+                          type="number"
+                          value={paymentData.paidDays}
+                          readOnly
+                          className="bg-muted"
+                          data-testid="input-paid-days"
+                        />
+                      </div>
+                    </div>
                   </div>
+
+                  <Separator />
+
                   <div>
-                    <Label className="text-sm">HRA</Label>
-                    <Input
-                      type="number"
-                      value={paymentData.hra}
-                      onChange={(e) => setPaymentData({ ...paymentData, hra: e.target.value })}
-                      data-testid="input-hra"
-                    />
+                    <h4 className="font-medium mb-3">Earnings</h4>
+                    <div className="grid grid-cols-2 gap-4">
+                      <div>
+                        <Label className="text-sm">Basic + DA</Label>
+                        <Input
+                          type="number"
+                          value={paymentData.basicDa}
+                          onChange={(e) => updateField("basicDa", e.target.value)}
+                          data-testid="input-basic-da"
+                        />
+                      </div>
+                      <div>
+                        <Label className="text-sm">HRA</Label>
+                        <Input
+                          type="number"
+                          value={paymentData.hra}
+                          onChange={(e) => updateField("hra", e.target.value)}
+                          data-testid="input-hra"
+                        />
+                      </div>
+                      <div>
+                        <Label className="text-sm">Conveyance Allowance</Label>
+                        <Input
+                          type="number"
+                          value={paymentData.conveyanceAllowance}
+                          onChange={(e) => updateField("conveyanceAllowance", e.target.value)}
+                          data-testid="input-conveyance"
+                        />
+                      </div>
+                      <div>
+                        <Label className="text-sm">Special Allowance</Label>
+                        <Input
+                          type="number"
+                          value={paymentData.specialAllowance}
+                          onChange={(e) => updateField("specialAllowance", e.target.value)}
+                          data-testid="input-special"
+                        />
+                      </div>
+                      <div>
+                        <Label className="text-sm">Other Allowances</Label>
+                        <Input
+                          type="number"
+                          value={paymentData.otherAllowances}
+                          onChange={(e) => updateField("otherAllowances", e.target.value)}
+                          data-testid="input-other"
+                        />
+                      </div>
+                      <div className="col-span-2">
+                        <Label className="text-sm">Wellness Reimbursement</Label>
+                        <div className="flex gap-3">
+                          <Input
+                            type="number"
+                            placeholder="Amount"
+                            value={paymentData.wellnessReimbursement}
+                            onChange={(e) => updateField("wellnessReimbursement", e.target.value)}
+                            className="flex-1"
+                            data-testid="input-wellness"
+                          />
+                          <Input
+                            type="text"
+                            placeholder="Voucher No."
+                            value={paymentData.wellnessVoucherNo}
+                            onChange={(e) => updateField("wellnessVoucherNo", e.target.value)}
+                            className="flex-1"
+                            data-testid="input-wellness-voucher"
+                          />
+                        </div>
+                      </div>
+                    </div>
                   </div>
+
+                  <Separator />
+
                   <div>
-                    <Label className="text-sm">Conveyance Allowance</Label>
-                    <Input
-                      type="number"
-                      value={paymentData.conveyanceAllowance}
-                      onChange={(e) => setPaymentData({ ...paymentData, conveyanceAllowance: e.target.value })}
-                      data-testid="input-conveyance"
-                    />
+                    <h4 className="font-medium mb-3">Deductions</h4>
+                    <div className="grid grid-cols-2 gap-4">
+                      <div>
+                        <Label className="text-sm">Professional Tax</Label>
+                        <Input
+                          type="number"
+                          value={paymentData.pt}
+                          onChange={(e) => updateField("pt", e.target.value)}
+                          data-testid="input-pt"
+                        />
+                      </div>
+                      <div>
+                        <Label className="text-sm">LOP Deduction</Label>
+                        <Input
+                          type="number"
+                          value={paymentData.lopDeduction}
+                          onChange={(e) => updateField("lopDeduction", e.target.value)}
+                          data-testid="input-lop-deduction"
+                        />
+                      </div>
+                      <div>
+                        <Label className="text-sm">TDS</Label>
+                        <Input
+                          type="number"
+                          value={paymentData.tds}
+                          onChange={(e) => updateField("tds", e.target.value)}
+                          data-testid="input-tds"
+                        />
+                      </div>
+                      <div>
+                        <Label className="text-sm">ESI</Label>
+                        <Input
+                          type="number"
+                          value={paymentData.esi}
+                          onChange={(e) => updateField("esi", e.target.value)}
+                          data-testid="input-esi"
+                        />
+                      </div>
+                      <div>
+                        <Label className="text-sm">EPF</Label>
+                        <Input
+                          type="number"
+                          value={paymentData.pf}
+                          onChange={(e) => updateField("pf", e.target.value)}
+                          data-testid="input-pf"
+                        />
+                      </div>
+                    </div>
                   </div>
-                  <div>
-                    <Label className="text-sm">Special Allowance</Label>
-                    <Input
-                      type="number"
-                      value={paymentData.specialAllowance}
-                      onChange={(e) => setPaymentData({ ...paymentData, specialAllowance: e.target.value })}
-                      data-testid="input-special"
-                    />
+
+                  <Separator />
+
+                  <div className="space-y-2">
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Total Earnings</span>
+                      <span className="font-medium">{formatCurrency(totals.totalEarnings)}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Total Deductions</span>
+                      <span className="font-medium text-destructive">-{formatCurrency(totals.totalDeductions)}</span>
+                    </div>
+                    <Separator />
+                    <div className="flex justify-between text-lg">
+                      <span className="font-medium">Net Salary</span>
+                      <span className="font-bold">{formatCurrency(totals.netSalary)}</span>
+                    </div>
+                    <p className="text-sm text-muted-foreground">
+                      {numberToWords(Math.round(totals.netSalary))} Rupees Only
+                    </p>
                   </div>
-                  <div>
-                    <Label className="text-sm">Other Allowances</Label>
-                    <Input
-                      type="number"
-                      value={paymentData.otherAllowances}
-                      onChange={(e) => setPaymentData({ ...paymentData, otherAllowances: e.target.value })}
-                      data-testid="input-other"
-                    />
-                  </div>
-                  <div>
-                    <Label className="text-sm">Wellness Reimbursement</Label>
-                    <Input
-                      type="number"
-                      value={paymentData.wellnessReimbursement}
-                      onChange={(e) => setPaymentData({ ...paymentData, wellnessReimbursement: e.target.value })}
-                      data-testid="input-wellness"
-                    />
+
+                  <div className="flex gap-3 pt-4">
+                    <Button
+                      variant="outline"
+                      className="flex-1"
+                      onClick={() => setRejectDialogOpen(true)}
+                      data-testid="button-reject"
+                    >
+                      <X className="h-4 w-4 mr-2" />
+                      Reject
+                    </Button>
+                    <Button
+                      className="flex-1"
+                      onClick={handleApprove}
+                      disabled={approveMutation.isPending}
+                      data-testid="button-approve"
+                    >
+                      <Check className="h-4 w-4 mr-2" />
+                      {approveMutation.isPending ? "Approving..." : "Approve"}
+                    </Button>
                   </div>
                 </div>
-              </div>
-
-              <Separator />
-
-              <div>
-                <h4 className="font-medium mb-3">Deductions</h4>
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <Label className="text-sm">ESI</Label>
-                    <Input
-                      type="number"
-                      value={paymentData.esi}
-                      onChange={(e) => setPaymentData({ ...paymentData, esi: e.target.value })}
-                      data-testid="input-esi"
-                    />
-                  </div>
-                  <div>
-                    <Label className="text-sm">PF</Label>
-                    <Input
-                      type="number"
-                      value={paymentData.pf}
-                      onChange={(e) => setPaymentData({ ...paymentData, pf: e.target.value })}
-                      data-testid="input-pf"
-                    />
-                  </div>
-                  <div>
-                    <Label className="text-sm">Professional Tax</Label>
-                    <Input
-                      type="number"
-                      value={paymentData.pt}
-                      onChange={(e) => setPaymentData({ ...paymentData, pt: e.target.value })}
-                      data-testid="input-pt"
-                    />
-                  </div>
-                  <div>
-                    <Label className="text-sm">LOP Deduction</Label>
-                    <Input
-                      type="number"
-                      value={paymentData.lopDeduction}
-                      onChange={(e) => setPaymentData({ ...paymentData, lopDeduction: e.target.value })}
-                      data-testid="input-lop-deduction"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <Separator />
-
-              <div className="space-y-2">
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Total Earnings</span>
-                  <span className="font-medium">{formatCurrency(totals.totalEarnings)}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Total Deductions</span>
-                  <span className="font-medium text-destructive">-{formatCurrency(totals.totalDeductions)}</span>
-                </div>
-                <Separator />
-                <div className="flex justify-between text-lg">
-                  <span className="font-medium">Net Salary</span>
-                  <span className="font-bold">{formatCurrency(totals.netSalary)}</span>
-                </div>
-                <p className="text-sm text-muted-foreground">
-                  {numberToWords(Math.round(totals.netSalary))} Rupees Only
-                </p>
-              </div>
-
-              <div className="flex gap-3 pt-4">
-                <Button
-                  variant="outline"
-                  className="flex-1"
-                  onClick={() => setRejectDialogOpen(true)}
-                  data-testid="button-reject"
-                >
-                  <X className="h-4 w-4 mr-2" />
-                  Reject
-                </Button>
-                <Button
-                  className="flex-1"
-                  onClick={() => approveMutation.mutate({ id: selectedSlip.id, paymentData })}
-                  disabled={approveMutation.isPending}
-                  data-testid="button-approve"
-                >
-                  <Check className="h-4 w-4 mr-2" />
-                  {approveMutation.isPending ? "Approving..." : "Approve"}
-                </Button>
-              </div>
+              </ScrollArea>
             </CardContent>
           </Card>
         )}
