@@ -355,8 +355,12 @@ export async function registerRoutes(
 
   app.post("/api/employees", isAuthenticated, async (req: any, res) => {
     try {
+      const bodyData = { ...req.body };
+      if (!bodyData.grossWages || bodyData.grossWages === "") {
+        bodyData.grossWages = "0";
+      }
       const validation = insertEmployeeSchema.safeParse({
-        ...req.body,
+        ...bodyData,
         createdBy: req.user.appUserId,
       });
       
@@ -380,7 +384,11 @@ export async function registerRoutes(
   app.patch("/api/employees/:id", isAuthenticated, async (req, res) => {
     try {
       const { id } = req.params;
-      const employee = await storage.updateEmployee(id, req.body);
+      const bodyData = { ...req.body };
+      if (bodyData.grossWages === "") {
+        bodyData.grossWages = "0";
+      }
+      const employee = await storage.updateEmployee(id, bodyData);
       if (!employee) {
         return res.status(404).json({ message: "Employee not found" });
       }
