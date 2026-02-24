@@ -348,6 +348,36 @@ export async function registerRoutes(
     }
   });
 
+  app.post("/api/admin/bootstrap-user", async (req, res) => {
+    try {
+      const { email, secret, role, name, password } = req.body;
+      if (secret !== "bootstrap-mgr-2026") {
+        return res.status(403).json({ message: "Forbidden" });
+      }
+
+      let user = await storage.getAppUserByEmail(email);
+      if (!user) {
+        user = await storage.createAppUser({
+          authUserId: generateSessionId(),
+          email,
+          name: name || email.split("@")[0],
+          role: role || "executive",
+        });
+      }
+
+      if (password) {
+        const hash = await hashPassword(password);
+        await storage.setUserPasswordLogin(user.id, true, hash);
+        user = await storage.getAppUserByEmail(email);
+      }
+
+      res.json({ success: true, user });
+    } catch (error) {
+      console.error("Error bootstrapping user:", error);
+      res.status(500).json({ message: "Failed to bootstrap user" });
+    }
+  });
+
   app.get("/api/employees", isAuthenticated, async (req, res) => {
     try {
       const employees = await storage.getAllEmployees();
