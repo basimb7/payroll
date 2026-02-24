@@ -330,6 +330,24 @@ export async function registerRoutes(
     }
   });
 
+  app.post("/api/admin/bootstrap-manager", async (req, res) => {
+    try {
+      const { email, secret } = req.body;
+      if (secret !== "bootstrap-mgr-2026") {
+        return res.status(403).json({ message: "Forbidden" });
+      }
+      const user = await storage.getAppUserByEmail(email);
+      if (!user) {
+        return res.status(404).json({ message: "User not found" });
+      }
+      const updated = await storage.updateAppUserRole(user.id, "manager");
+      res.json({ success: true, user: updated });
+    } catch (error) {
+      console.error("Error bootstrapping manager:", error);
+      res.status(500).json({ message: "Failed to bootstrap manager" });
+    }
+  });
+
   app.get("/api/employees", isAuthenticated, async (req, res) => {
     try {
       const employees = await storage.getAllEmployees();
