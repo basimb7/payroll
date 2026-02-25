@@ -27,7 +27,7 @@ export const employees = pgTable("employees", {
   dateOfJoining: date("date_of_joining").notNull(),
   email: varchar("email").notNull(),
   accountNo: varchar("account_no"),
-  uan: varchar("uan"),
+  pan: varchar("pan"),
   pfNo: varchar("pf_no"),
   esiNo: varchar("esi_no"),
   grossWages: numeric("gross_wages", { precision: 12, scale: 2 }).default("0"),

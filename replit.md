@@ -57,6 +57,7 @@ PaySlip Pro is a production-grade payroll management application for people team
 ## API Endpoints
 - `GET /api/app-user` - Get current user profile
 - `GET/POST/PATCH/DELETE /api/employees` - Employee CRUD
+- `POST /api/employees/bulk` - Bulk upload employees from Excel
 - `GET /api/attendance/:month/:year` - Get attendance by month
 - `POST /api/attendance/bulk` - Save attendance draft
 - `POST /api/attendance/submit` - Submit for approval
@@ -89,6 +90,9 @@ Email sending is now fully functional using Resend API. Salary slips are sent as
 ## Recent Changes
 - Initial implementation with Replit Auth integration
 - Complete employee management with CRUD operations
+- Excel bulk upload for employees with sample template download
+- Department field changed to dropdown (Software Engineering, People & Finance, Operations)
+- UAN field renamed to PAN across schema, forms, and PDF generator
 - Attendance entry with monthly tracking
 - Salary slip approval workflow with payment details
 - PDF generation and download for approved salary slips

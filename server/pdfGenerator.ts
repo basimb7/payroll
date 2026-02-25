@@ -43,7 +43,7 @@ export function generateSalarySlipPDF(
     ["Date of Joining", employee.dateOfJoining || "-"],
     ["Email", employee.email],
     ["Account No", employee.accountNo || "-"],
-    ["UAN", employee.uan || "-"],
+    ["PAN", employee.pan || "-"],
     ["PF No", employee.pfNo || "-"],
     ["ESI No", employee.esiNo || "-"],
     ["Gross Wages", `Rs. ${formatCurrency(employee.grossWages)}`],

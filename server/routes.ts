@@ -429,6 +429,51 @@ export async function registerRoutes(
     }
   });
 
+  app.post("/api/employees/bulk", isAuthenticated, async (req: any, res) => {
+    try {
+      const { employees: employeeList } = req.body;
+      if (!Array.isArray(employeeList) || employeeList.length === 0) {
+        return res.status(400).json({ message: "No employees provided" });
+      }
+
+      const results: { success: any[]; errors: any[] } = { success: [], errors: [] };
+
+      for (const emp of employeeList) {
+        try {
+          const bodyData = { ...emp };
+          if (!bodyData.grossWages || bodyData.grossWages === "") {
+            bodyData.grossWages = "0";
+          }
+          const validation = insertEmployeeSchema.safeParse({
+            ...bodyData,
+            createdBy: req.user.appUserId,
+          });
+
+          if (!validation.success) {
+            results.errors.push({ employeeId: emp.employeeId, error: "Invalid data" });
+            continue;
+          }
+
+          const existing = await storage.getEmployeeByEmployeeId(emp.employeeId);
+          if (existing) {
+            results.errors.push({ employeeId: emp.employeeId, error: "Employee ID already exists" });
+            continue;
+          }
+
+          const created = await storage.createEmployee(validation.data);
+          results.success.push(created);
+        } catch (err: any) {
+          results.errors.push({ employeeId: emp.employeeId, error: err.message });
+        }
+      }
+
+      res.status(201).json(results);
+    } catch (error) {
+      console.error("Error bulk creating employees:", error);
+      res.status(500).json({ message: "Failed to bulk create employees" });
+    }
+  });
+
   app.patch("/api/employees/:id", isAuthenticated, async (req, res) => {
     try {
       const { id } = req.params;
